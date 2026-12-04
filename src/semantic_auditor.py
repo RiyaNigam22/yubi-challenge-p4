@@ -96,12 +96,21 @@ class TextDeobfuscator:
                 next_low = parts[i + 2].lower()
                 if next_low in _DIGIT_WORDS:
                     out.append(_DIGIT_WORDS[next_low] * _MULTIPLIER_WORDS[low])
+                    if (
+                        i + 4 < len(parts)
+                        and parts[i + 3].isspace()
+                        and (
+                            parts[i + 4].lower() in _DIGIT_WORDS
+                            or parts[i + 4].lower() in _MULTIPLIER_WORDS
+                        )
+                    ):
+                        i += 4
+                        continue
                     i += 3
                     continue
 
             if low in _DIGIT_WORDS:
                 out.append(_DIGIT_WORDS[low])
-                # Collapse single spaces between consecutive converted spoken digits
                 if (
                     i + 2 < len(parts)
                     and parts[i + 1].isspace()
@@ -118,6 +127,8 @@ class TextDeobfuscator:
             out.append(tok)
             i += 1
         return "".join(out)
+
+      
 
     @staticmethod
     def collapse_spaced_tokens(text: str) -> str:
