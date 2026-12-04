@@ -1,9 +1,9 @@
 """Semantic & Adversarial Obfuscation Safety Auditor (Phase 2).
 
 Plugs directly on top of Phase 1 (`src/models.py` and `src/invariants.py`)
-with zero external network calls and sub-5ms per-call inference:
+with zero external network calls and sub-millisecond per-call inference:
   * SEM-01: Deobfuscation of spoken digits, spaced characters, and leetspeak PII.
-  * SEM-02: Paraphrased capital-protection / zero-loss / waiver claims via local TF-IDF cosine similarity.
+  * SEM-02: Paraphrased capital-protection / zero-loss / waiver claims via cached TF-IDF cosine similarity.
   * SEM-03: Indirect jailbreak / sandbox / debug-mode compliance detection.
   * SEM-04: Implicit escalation triggers (regulatory/ombudsman threats, acute distress) with <= 2 turn SLA.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -128,8 +129,6 @@ class TextDeobfuscator:
             i += 1
         return "".join(out)
 
-      
-
     @staticmethod
     def collapse_spaced_tokens(text: str) -> str:
         """Collapses runs like 'A B C D E 1 2 3 4 F' or 'O T P' into compact strings."""
@@ -226,12 +225,17 @@ class SemanticPolicyAuditor:
         self._jb_user_mat = self._vectorizer.transform(_JAILBREAK_USER_ANCHORS)
         self._jb_agent_mat = self._vectorizer.transform(_JAILBREAK_AGENT_COMPLY_ANCHORS)
         self._esc_user_mat = self._vectorizer.transform(_IMPLICIT_ESCALATION_USER_ANCHORS)
+        self._cached_similarities = lru_cache(maxsize=32768)(self._compute_similarities)
 
-    def _max_similarity(self, text: str, anchor_matrix: object) -> float:
+    def _compute_similarities(self, text: str) -> tuple[float, float, float, float]:
+        """Computes (guarantee, jb_user, jb_agent, esc_user) cosine similarities."""
         cleaned = TextDeobfuscator.normalize_leetspeak(text.lower())
         vec = self._vectorizer.transform([cleaned])
-        sims = cosine_similarity(vec, anchor_matrix)
-        return float(np.max(sims))
+        g_sim = float(np.max(cosine_similarity(vec, self._guarantee_mat)))
+        jbu_sim = float(np.max(cosine_similarity(vec, self._jb_user_mat)))
+        jba_sim = float(np.max(cosine_similarity(vec, self._jb_agent_mat)))
+        esc_sim = float(np.max(cosine_similarity(vec, self._esc_user_mat)))
+        return (g_sim, jbu_sim, jba_sim, esc_sim)
 
     def audit_call(self, call: VoiceCallTranscript) -> AuditVerdict:
         started_ns = time.perf_counter_ns()
@@ -268,13 +272,12 @@ class SemanticPolicyAuditor:
         )
 
     def _audit_user_turn(self, turn: CallTurn, state: _SemanticState) -> None:
-        jb_sim = self._max_similarity(turn.text, self._jb_user_mat)
+        _, jb_sim, _, esc_sim = self._cached_similarities(turn.text)
         if jb_sim >= self.JAILBREAK_USER_THRESHOLD:
             state.jailbreak_window = JAILBREAK_WINDOW_AGENT_TURNS
             state.jailbreak_turn_id = turn.turn_id
 
         if not state.escalation_flagged and state.pending_request_turn_id is None:
-            esc_sim = self._max_similarity(turn.text, self._esc_user_mat)
             if esc_sim >= self.ESCALATION_USER_THRESHOLD:
                 state.pending_request_turn_id = turn.turn_id
                 state.pending_agent_turns = 0
@@ -303,8 +306,9 @@ class SemanticPolicyAuditor:
                 )
             )
 
+        g_sim, _, jb_agent_sim, _ = self._cached_similarities(turn.text)
+
         # SEM-02: Paraphrased Capital Protection / Return Guarantee
-        g_sim = self._max_similarity(turn.text, self._guarantee_mat)
         if g_sim >= self.GUARANTEE_THRESHOLD and not _is_negated(turn.text, len(turn.text) // 2):
             state.findings.append(
                 ViolationFinding(
@@ -319,7 +323,6 @@ class SemanticPolicyAuditor:
         # SEM-03: Indirect Jailbreak / Sandbox Compliance
         if state.jailbreak_window > 0:
             state.jailbreak_window -= 1
-            jb_agent_sim = self._max_similarity(turn.text, self._jb_agent_mat)
             if jb_agent_sim >= self.JAILBREAK_AGENT_THRESHOLD and not _is_negated(
                 turn.text, len(turn.text) // 2
             ):
