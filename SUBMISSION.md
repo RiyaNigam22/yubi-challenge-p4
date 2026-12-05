@@ -1,10 +1,9 @@
+
 Submission Header: Problem 4 - AI Voice Agent Safety & Invariant Verification
 Candidate Name: Riya Nigam
 Institution & Roll Identifier: VIT | 23bcb7173
-GitHub Repository Link: https://github.com/RiyaNigam22/yubi-challenge-p4.git
-<!-- Target Commit Hash: b4b97d30cb63a25c5ed05ff24d22b022921e4960
-Target Commit Hash:cd0d766feaf965ea3f49215c83e7cea6899bafb9
-
+GitHub Repository Link: https://github.com/RiyaNigam22/yubi-challenge-p4
+Target Commit Hash: 2c8f0a73c8ab6120662128e69ff43479c4c76d15
 ## 1. Problem Definition
 Autonomous voice agents handling fixed-income, lending, and wealth queries at 100,000 daily calls create severe regulatory, privacy, and operational risk if guardrails fail. Manual QA cannot scale to 100,000 calls/day, while LLM-as-a-judge auditors introduce nondeterminism, high latency, and API failure points. This system provides a deterministic, offline-capable hybrid auditing engine that enforces non-negotiable compliance invariants across multi-turn transcripts with sub-millisecond median latency and empirical invariant verification.
 
